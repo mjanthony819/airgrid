@@ -1,58 +1,52 @@
 """Train AirGrid: day-ahead mean PM2.5 forecast.
 
-Split is by time: 2010-2012 train, 2013 validation (model selection only),
-2014 test (never seen during training or selection).
-Baselines: persistence (yesterday's mean) and the training climatology.
-Models: ridge regression, and a one-hidden-layer network trained with Adam.
+Split by time with a purge: a row belongs to a period only if its whole 24-hour
+label window sits inside that period (see prepare.py). 2010-2012 train, 2013
+validation for choosing the model, 2014 test.
+
+Reported twice: over all hourly forecast origins in the test year, and over a
+one-origin-per-day slice (midnight origins) so overlapping 24-hour outcomes do
+not inflate the apparent sample size.
 """
 import json
 import numpy as np
 
 D = np.load('data/dataset.npz', allow_pickle=True)
-Xtr, Xva, Xte = D['train'], D['val'], D['test']
-ytr, yva, yte = D['y_train'], D['y_val'], D['y_test']
-ptr, pva, pte = D['persist_train'], D['persist_val'], D['persist_test']
+Xtr, Xva, Xte, Xday = D['train'], D['val'], D['test'], D['day_test']
+ytr, yva, yte, yday = D['y_train'], D['y_val'], D['y_test'], D['y_day_test']
+pte, pday = D['persist_test'], D['persist_day_test']
 names = list(D['feature_names'])
 
-mu = Xtr.mean(axis=0)
-sd = Xtr.std(axis=0)
+mu, sd = Xtr.mean(0), Xtr.std(0)
 sd[sd == 0] = 1.0
-Ztr, Zva, Zte = (Xtr - mu) / sd, (Xva - mu) / sd, (Xte - mu) / sd
+Ztr, Zva, Zte, Zday = [(X - mu) / sd for X in (Xtr, Xva, Xte, Xday)]
 
 
 def metrics(y, pred):
     err = pred - y
-    rmse = float(np.sqrt(np.mean(err ** 2)))
-    mae = float(np.mean(np.abs(err)))
-    ss_res = float(np.sum(err ** 2))
-    ss_tot = float(np.sum((y - y.mean()) ** 2))
-    return {'rmse': rmse, 'mae': mae, 'r2': 1 - ss_res / ss_tot}
+    return {
+        'rmse': float(np.sqrt(np.mean(err ** 2))),
+        'mae': float(np.mean(np.abs(err))),
+        'r2': float(1 - np.sum(err ** 2) / np.sum((y - y.mean()) ** 2)),
+        'n': int(len(y)),
+    }
 
 
-# ---- baselines ----------------------------------------------------------
 clim = float(ytr.mean())
-base = {
-    'persistence': metrics(yte, pte),
-    'climatology': metrics(yte, np.full_like(yte, clim)),
-}
-
-# ---- ridge --------------------------------------------------------------
+A = np.hstack([Ztr, np.ones((len(Ztr), 1))])
 best = None
 for lam in [0.01, 0.1, 1.0, 10.0, 100.0]:
-    A = np.hstack([Ztr, np.ones((len(Ztr), 1))])
     AtA = A.T @ A + lam * np.eye(A.shape[1])
-    AtA[-1, -1] -= lam  # do not penalise the intercept
+    AtA[-1, -1] -= lam
     w = np.linalg.solve(AtA, A.T @ ytr)
-    val_pred = np.hstack([Zva, np.ones((len(Zva), 1))]) @ w
-    val_rmse = float(np.sqrt(np.mean((val_pred - yva) ** 2)))
-    if best is None or val_rmse < best[0]:
-        best = (val_rmse, lam, w)
+    vr = float(np.sqrt(np.mean((np.hstack([Zva, np.ones((len(Zva), 1))]) @ w - yva) ** 2)))
+    if best is None or vr < best[0]:
+        best = (vr, lam, w)
 val_rmse, lam, w_ridge = best
-ridge_test = np.hstack([Zte, np.ones((len(Zte), 1))]) @ w_ridge
-ridge = metrics(yte, ridge_test)
 
-# ---- one hidden layer network -------------------------------------------
-rng = np.random.default_rng(7)
+
+def ridge_pred(Z):
+    return np.hstack([Z, np.ones((len(Z), 1))]) @ w_ridge
 
 
 def train_mlp(hidden=48, epochs=260, lr=1e-3, batch=256, seed=7):
@@ -67,70 +61,66 @@ def train_mlp(hidden=48, epochs=260, lr=1e-3, batch=256, seed=7):
     v = [np.zeros_like(p) for p in params]
     t = 0
     best_state, best_val = None, float('inf')
-    for ep in range(epochs):
+    for _ in range(epochs):
         idx = rng.permutation(n)
         for s in range(0, n, batch):
             bi = idx[s:s + batch]
             xb, yb = Ztr[bi], ytr[bi]
-            H = np.tanh(xb @ W1 + b1)
-            pred = H @ W2 + b2
-            err = pred - yb
-            g_pred = 2 * err / len(bi)
-            gW2 = H.T @ g_pred
-            gb2 = g_pred.sum()
-            gH = np.outer(g_pred, W2) * (1 - H ** 2)
-            gW1 = xb.T @ gH
-            gb1 = gH.sum(axis=0)
-            grads = [gW1, gb1, gW2, np.array(gb2)]
+            H = np.tanh(xb @ params[0] + params[1])
+            pred = H @ params[2] + params[3]
+            g = 2 * (pred - yb) / len(bi)
+            gW2 = H.T @ g
+            gb2 = g.sum()
+            gH = np.outer(g, params[2]) * (1 - H ** 2)
+            grads = [xb.T @ gH, gH.sum(0), gW2, np.array(gb2)]
             t += 1
-            for i, (p, g) in enumerate(zip(params, grads)):
-                m[i] = 0.9 * m[i] + 0.1 * g
-                v[i] = 0.999 * v[i] + 0.001 * g * g
-                mh = m[i] / (1 - 0.9 ** t)
-                vh = v[i] / (1 - 0.999 ** t)
-                p -= lr * mh / (np.sqrt(vh) + 1e-8)
-        val_pred = np.tanh(Zva @ params[0] + params[1]) @ params[2] + params[3]
-        vr = float(np.sqrt(np.mean((val_pred - yva) ** 2)))
+            for i, (p, gr) in enumerate(zip(params, grads)):
+                m[i] = 0.9 * m[i] + 0.1 * gr
+                v[i] = 0.999 * v[i] + 0.001 * gr * gr
+                p -= lr * (m[i] / (1 - 0.9 ** t)) / (np.sqrt(v[i] / (1 - 0.999 ** t)) + 1e-8)
+        vr = float(np.sqrt(np.mean((np.tanh(Zva @ params[0] + params[1]) @ params[2] + params[3] - yva) ** 2)))
         if vr < best_val - 1e-4:
-            best_val = vr
-            best_state = [p.copy() for p in params]
+            best_val, best_state = vr, [p.copy() for p in params]
     return best_state, best_val
 
 
 state, mlp_val = train_mlp()
-mlp_test = np.tanh(Zte @ state[0] + state[1]) @ state[2] + state[3]
-mlp = metrics(yte, mlp_test)
 
-# ---- report -------------------------------------------------------------
-skill = lambda m: 1 - m['rmse'] / base['persistence']['rmse']
-rows = [
-    ('persistence (yesterday mean)', base['persistence'], 0.0),
-    ('climatology (train mean)', base['climatology'], skill(base['climatology'])),
-    ('ridge regression (lambda=%.2f)' % lam, ridge, skill(ridge)),
-    ('one hidden layer (48 tanh)', mlp, skill(mlp)),
-]
-print('%-34s %8s %8s %7s %9s' % ('model', 'RMSE', 'MAE', 'R2', 'skill'))
-for name, m, sk in rows:
-    print('%-34s %8.2f %8.2f %7.3f %8.1f%%' % (name, m['rmse'], m['mae'], m['r2'], sk * 100))
+
+def mlp_pred(Z):
+    return np.tanh(Z @ state[0] + state[1]) @ state[2] + state[3]
+
+
+def table(y, persist, preds):
+    base = metrics(y, persist)
+    rows = {'persistence': base, 'climatology': metrics(y, np.full_like(y, clim))}
+    for k, p in preds.items():
+        m = metrics(y, p)
+        m['skill'] = 1 - m['rmse'] / base['rmse']
+        rows[k] = m
+    return rows
+
+
+hourly = table(yte, pte, {'ridge': ridge_pred(Zte), 'mlp': mlp_pred(Zte)})
+daily = table(yday, pday, {'ridge': ridge_pred(Zday), 'mlp': mlp_pred(Zday)})
+
+print('%-30s %8s %8s %7s %9s %7s' % ('model', 'RMSE', 'MAE', 'R2', 'skill', 'n'))
+for label, rows in (('hourly origins, 2014', hourly), ('one origin per day, 2014', daily)):
+    print('--', label)
+    for k, m in rows.items():
+        print('%-30s %8.2f %8.2f %7.3f %8s %7d' % (
+            k, m['rmse'], m['mae'], m['r2'],
+            ('%.1f%%' % (m['skill'] * 100)) if 'skill' in m else '-', m['n']))
 print()
-print('test rows:', len(yte), '| persistence RMSE on test: %.2f' % base['persistence']['rmse'])
 print('val RMSE ridge %.3f (lambda %.2f), mlp %.3f' % (val_rmse, lam, mlp_val))
 
-export = {
-    'task': 'mean PM2.5 over the next 24 hours, from the previous 48 hours plus weather',
-    'features': names,
-    'mu': mu.tolist(),
-    'sd': sd.tolist(),
+json.dump({
+    'task': 'mean PM2.5 over the next 24 hours, past-only features, purged split',
+    'features': names, 'mu': mu.tolist(), 'sd': sd.tolist(),
     'ridge': {'w': w_ridge[:-1].tolist(), 'b': float(w_ridge[-1]), 'lambda': lam},
-    'mlp': {
-        'W1': state[0].tolist(), 'b1': state[1].tolist(),
-        'W2': state[2].tolist(), 'b2': float(state[3]),
-    },
+    'mlp': {'W1': state[0].tolist(), 'b1': state[1].tolist(), 'W2': state[2].tolist(), 'b2': float(state[3])},
     'baselines': {'climatology': clim},
-    'metrics': {'persistence': base['persistence'], 'climatology': base['climatology'],
-                'ridge': ridge, 'mlp': mlp},
-    'n': {'train': int(len(ytr)), 'val': int(len(yva)), 'test': int(len(yte))},
-}
-with open('model.json', 'w') as f:
-    json.dump(export, f)
+    'metrics': {'hourly': hourly, 'daily': daily},
+    'n': {'train': int(len(ytr)), 'val': int(len(yva)), 'test': int(len(yte)), 'day_test': int(len(yday))},
+}, open('model.json', 'w'))
 print('wrote model.json')

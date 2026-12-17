@@ -28,7 +28,7 @@
     <div class="panel-head">
       <div>
         <h2>Pick a day the model never saw</h2>
-        <p class="muted">Every day here is from 2014, the held-out year, and the 240 days in the picker are a random sample of the 8,175. The model forecasts the mean PM2.5 for the next 24 hours from the previous 48 hours of measurements and airport weather.</p>
+        <p class="muted">Every entry here is a midnight origin from 2014, the held-out year: 282 days, one per day, so no two share a 24-hour outcome. The model forecasts the mean PM2.5 for the next 24 hours from the previous 48 hours of measurements and airport weather.</p>
       </div>
       <label class="field">
         <span>Day</span>
@@ -85,7 +85,7 @@
     <div class="panel-head">
       <div>
         <h2>Measured on the held-out year</h2>
-        <p class="muted">2014 is never used for training or for choosing the model. Every number below is recomputed in your browser from the shipped predictions.</p>
+        <p class="muted">2014 is never used for training or for choosing the model, and the split is purged so no 24-hour label crosses a boundary. Every number below is recomputed in your browser from the shipped predictions: 6,784 hourly origins, and separately 282 days with one origin each.</p>
       </div>
     </div>
     <div class="metrics" id="live-metrics"></div>
@@ -98,7 +98,7 @@
       <div class="block">
         <h3>Model comparison</h3>
         <table class="table" id="compare"></table>
-        <p class="muted small">RMSE in µg/m³. Skill is the share of the persistence error the model removes.</p>
+        <p class="muted small">RMSE in µg/m³. Skill is the share of the persistence error the model removes. This is a retrospective benchmark on one city, not an operational forecast.</p>
       </div>
     </div>
   </section>

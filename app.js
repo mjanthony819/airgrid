@@ -1,7 +1,7 @@
 // AirGrid: the exported model runs here. No server, no API key.
 const $ = (id) => document.getElementById(id);
 
-const state = { model: null, days: null, pred: null };
+const state = { model: null, days: null, pred: null, dayPred: null };
 
 function setTab(name) {
   for (const t of document.querySelectorAll('.tab')) t.classList.toggle('active', t.dataset.tab === name);
@@ -134,18 +134,20 @@ for (const id of ['w-wind', 'w-temp', 'w-dewp', 'w-pm', 'w-month']) {
 $('w-nw').addEventListener('change', whatIf);
 
 function renderEvaluation() {
-  const p = state.pred;
-  const actual = p.actual;
+  const hourly = state.pred;
+  const daily = state.dayPred;
   const models = [
-    ['AirGrid network (48 tanh)', p.mlp, 'model'],
-    ['Ridge regression', p.ridge, 'ridge'],
-    ['Yesterday mean', p.persistence, 'persistence'],
+    ['ridge regression', hourly.ridge, daily.ridge],
+    ['one hidden layer (48 tanh)', hourly.mlp, daily.mlp],
+    ["yesterday's mean (baseline)", hourly.persistence, daily.persistence],
   ];
-  const baseRmse = rmse(actual, p.persistence);
+  const baseHourly = rmse(hourly.actual, hourly.persistence);
+  const baseDaily = rmse(daily.actual, daily.persistence);
+  const bestHourly = Math.min(rmse(hourly.actual, hourly.ridge), rmse(hourly.actual, hourly.mlp));
+  const bestDaily = Math.min(rmse(daily.actual, daily.ridge), rmse(daily.actual, daily.mlp));
+
   const cards = $('live-metrics');
   cards.innerHTML = '';
-  const best = models[0];
-  const bestRmse = rmse(actual, best[1]);
   const add = (label, value) => {
     const el = document.createElement('div');
     el.className = 'metric';
@@ -154,17 +156,21 @@ function renderEvaluation() {
     el.querySelector('.value').textContent = value;
     cards.appendChild(el);
   };
-  add('test days', actual.length.toLocaleString());
-  add('network RMSE', bestRmse.toFixed(1));
-  add('yesterday-mean RMSE', baseRmse.toFixed(1));
-  add('error removed', (100 * (1 - bestRmse / baseRmse)).toFixed(1) + '%');
+  add('hourly origins, 2014', hourly.actual.length.toLocaleString());
+  add('RMSE, hourly', bestHourly.toFixed(1));
+  add('one origin per day', daily.actual.length.toLocaleString());
+  add('RMSE, per day', bestDaily.toFixed(1));
+  add('error removed, per day', (100 * (1 - bestDaily / baseDaily)).toFixed(1) + '%');
 
   const table = $('compare');
-  table.innerHTML = '<tr><th>model</th><th>RMSE</th><th>MAE</th><th>R²</th><th>skill</th></tr>';
-  for (const [label, preds] of models) {
+  table.innerHTML = '<tr><th>model</th><th>RMSE hourly</th><th>RMSE per day</th><th>skill hourly</th><th>skill per day</th></tr>';
+  for (const [label, h, d] of models) {
     const tr = document.createElement('tr');
-    const r = rmse(actual, preds);
-    const cells = [label, r.toFixed(2), mae(actual, preds).toFixed(2), r2(actual, preds).toFixed(3), ((1 - r / baseRmse) * 100).toFixed(1) + '%'];
+    const rh = rmse(hourly.actual, h);
+    const rd = rmse(daily.actual, d);
+    const cells = [label, rh.toFixed(2), rd.toFixed(2),
+      ((1 - rh / baseHourly) * 100).toFixed(1) + '%',
+      ((1 - rd / baseDaily) * 100).toFixed(1) + '%'];
     for (const c of cells) {
       const td = document.createElement('td');
       td.textContent = c;
@@ -173,7 +179,6 @@ function renderEvaluation() {
     table.appendChild(tr);
   }
 
-  // error histogram, network vs yesterday-mean
   const canvas = $('hist');
   const dpr = window.devicePixelRatio || 1;
   const w = canvas.clientWidth || 640, hgt = 240;
@@ -182,7 +187,7 @@ function renderEvaluation() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, hgt);
   const bins = 40, lo = -150, hi = 150;
-  const hist = (preds) => {
+  const hist = (preds, actual) => {
     const arr = new Array(bins).fill(0);
     for (let i = 0; i < actual.length; i++) {
       const e = preds[i] - actual[i];
@@ -191,7 +196,8 @@ function renderEvaluation() {
     }
     return arr;
   };
-  const hm = hist(p.mlp), hp = hist(p.persistence);
+  const hm = hist(daily.ridge, daily.actual);
+  const hp = hist(daily.persistence, daily.actual);
   const peak = Math.max(...hm, ...hp);
   const pad = { l: 8, r: 8, t: 10, b: 22 };
   const bw = (w - pad.l - pad.r) / bins;
@@ -208,19 +214,21 @@ function renderEvaluation() {
   ctx.font = '11px ui-monospace, monospace';
   ctx.fillText('error -150', pad.l, hgt - 6);
   ctx.fillText('0', w / 2 - 3, hgt - 6);
-  ctx.fillText('+150 µg/m³', w - 70, hgt - 6);
-  $('hist-note').textContent = 'Green: the network. Blue: yesterday’s mean, which spreads much wider. Days are 2014, never seen in training.';
+  ctx.fillText('+150 ug/m3', w - 70, hgt - 6);
+  $('hist-note').textContent = 'Green: ridge regression. Blue: yesterday\u2019s mean. One origin per day, 282 days of 2014, so no two bars share a 24-hour outcome.';
 }
 
 async function main() {
-  const [model, days, pred] = await Promise.all([
+  const [model, days, pred, dayPred] = await Promise.all([
     fetch('./model.json').then((r) => r.json()),
     fetch('./test-days.json').then((r) => r.json()),
     fetch('./test-predictions.json').then((r) => r.json()),
+    fetch('./day-predictions.json').then((r) => r.json()),
   ]);
   state.model = model;
   state.days = days;
   state.pred = pred;
+  state.dayPred = dayPred;
 
   const sel = $('day-select');
   days.days.forEach((d, i) => {
