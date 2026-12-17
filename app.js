@@ -81,7 +81,7 @@ function renderDay(index) {
   const rows = [
     ['PM2.5 at the time', get('pm_lag0').toFixed(1) + ' µg/m³'],
     ['Mean of the last 24h', get('pm_roll24').toFixed(1)],
-    ['Wind speed', get('wind').toFixed(1) + ' m/s'],
+    ['Wind (cumulative)', get('wind').toFixed(1) + ' units'],
     ['Temperature', get('temp').toFixed(1) + ' C'],
     ['Pressure', get('pres').toFixed(0) + ' hPa'],
     ['Wind from NW', get('wind_nw') > 0.5 ? 'yes' : 'no'],

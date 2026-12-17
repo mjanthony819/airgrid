@@ -34,7 +34,7 @@ city the recent past beats the seasonal average.
 
 - PM2.5 at lags 0, 1, 2, 3, 6, 12, 24, 48 hours, rolling means over 6, 24 and 48
   hours, and the 24-hour standard deviation
-- temperature, dew point, pressure, wind speed, snow and rain
+- temperature, dew point, pressure, cumulative wind speed, snow and rain
 - wind direction as four one-hot indicators (NW, SE, NE, calm)
 - cyclical hour of day and month
 
