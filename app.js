@@ -74,7 +74,7 @@ function renderDay(index) {
   const better = errModel < errPersist;
   $('verdict').textContent =
     'Off by ' + errModel.toFixed(1) + ' µg/m³. Yesterday’s average was off by ' + errPersist.toFixed(1) +
-    ', so the model ' + (better ? 'beat' : 'lost to') + ' it on this day. One day proves nothing; the Evaluation tab has all 8,175.';
+    ', so the model ' + (better ? 'beat' : 'lost to') + ' it on this day. One day proves nothing; the Evaluation tab has all 282 days and 6,784 hourly origins.';
 
   const facts = $('facts');
   facts.innerHTML = '';
