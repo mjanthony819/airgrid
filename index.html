@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AirGrid - a day-ahead PM2.5 forecast for city air teams</title>
+<link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="mark" aria-hidden="true"></span>
+    <div>
+      <h1>AirGrid</h1>
+      <p class="tagline">A day-ahead PM2.5 forecast, and the numbers it has to beat.</p>
+    </div>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="forecast" role="tab">Forecast</button>
+    <button class="tab" data-tab="whatif" role="tab">What-if</button>
+    <button class="tab" data-tab="evaluation" role="tab">Evaluation</button>
+    <button class="tab" data-tab="method" role="tab">Method</button>
+  </nav>
+</header>
+
+<main>
+  <section class="panel active" id="panel-forecast">
+    <div class="panel-head">
+      <div>
+        <h2>Pick a day the model never saw</h2>
+        <p class="muted">Every day here is from 2014, the held-out year. The model forecasts the mean PM2.5 for the next 24 hours from the previous 48 hours of measurements and airport weather.</p>
+      </div>
+      <label class="field">
+        <span>Day</span>
+        <select id="day-select"></select>
+      </label>
+    </div>
+
+    <div class="day-card">
+      <div class="day-date" id="day-date">-</div>
+      <div class="bars" id="bars"></div>
+      <p class="verdict" id="verdict"></p>
+    </div>
+
+    <div class="two-col">
+      <div class="block">
+        <h3>What the model saw</h3>
+        <dl class="facts" id="facts"></dl>
+      </div>
+      <div class="block">
+        <h3>Why it matters</h3>
+        <p class="muted small">A city health office acts a day ahead: school outdoor hours, advisories for respiratory patients, traffic restrictions. Yesterday's average is the benchmark every forecast has to beat, and it is a hard one in stable weather.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-whatif">
+    <div class="panel-head">
+      <div>
+        <h2>What would change the forecast</h2>
+        <p class="muted">Move the conditions and watch the ridge model respond. This is the exported model running in your browser, not a pre-computed table.</p>
+      </div>
+    </div>
+    <div class="two-col">
+      <div class="block">
+        <label class="slider"><span>Wind speed (m/s)</span><input id="w-wind" type="range" min="0" max="10" step="0.1" value="2.5" /><output id="o-wind">2.5</output></label>
+        <label class="slider"><span>Temperature (C)</span><input id="w-temp" type="range" min="-15" max="35" step="1" value="12" /><output id="o-temp">12</output></label>
+        <label class="slider"><span>Dew point (C)</span><input id="w-dewp" type="range" min="-30" max="30" step="1" value="-2" /><output id="o-dewp">-2</output></label>
+        <label class="slider"><span>Yesterday's mean PM2.5</span><input id="w-pm" type="range" min="5" max="400" step="1" value="90" /><output id="o-pm">90</output></label>
+        <label class="slider"><span>Month</span><input id="w-month" type="range" min="1" max="12" step="1" value="1" /><output id="o-month">1</output></label>
+        <label class="check"><input id="w-nw" type="checkbox" checked /> Wind from the north-west (the clean direction)</label>
+      </div>
+      <div class="block result">
+        <div class="big" id="whatif-value">-</div>
+        <div class="muted small">predicted mean PM2.5, next 24 hours (µg/m³)</div>
+        <hr />
+        <div class="big small-big" id="whatif-persist">-</div>
+        <div class="muted small">what yesterday's average would say</div>
+        <p class="muted small" id="whatif-note"></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-evaluation">
+    <div class="panel-head">
+      <div>
+        <h2>Measured on the held-out year</h2>
+        <p class="muted">2014 is never used for training or for choosing the model. Every number below is recomputed in your browser from the shipped predictions.</p>
+      </div>
+    </div>
+    <div class="metrics" id="live-metrics"></div>
+    <div class="two-col">
+      <div class="block">
+        <h3>Error distribution</h3>
+        <canvas id="hist" width="640" height="240"></canvas>
+        <p class="muted small" id="hist-note"></p>
+      </div>
+      <div class="block">
+        <h3>Model comparison</h3>
+        <table class="table" id="compare"></table>
+        <p class="muted small">RMSE in µg/m³. Skill is the share of the persistence error the model removes.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-method">
+    <div class="panel-head">
+      <div>
+        <h2>How it is built</h2>
+        <p class="muted">Small enough to check end to end.</p>
+      </div>
+    </div>
+    <div class="two-col">
+      <div class="block">
+        <h3>Data</h3>
+        <p class="muted small">UCI "Beijing PM2.5" (CC BY 4.0): hourly PM2.5 from the US Embassy and weather from Beijing Capital Airport, 2010-2014. 38,437 usable hours after bridging gaps of three hours or less. Split by time: 2010-2012 train, 2013 validation for choosing the model, 2014 test.</p>
+        <h3>Target</h3>
+        <p class="muted small">The mean PM2.5 over the next 24 hours, which is what a health office needs to act on. It is harder than the next hour and it is the honest version of the problem.</p>
+      </div>
+      <div class="block">
+        <h3>Models</h3>
+        <p class="muted small">Two: ridge regression and a one-hidden-layer network (48 tanh units, Adam), both on 26 features: PM2.5 lags and rolling means, temperature, dew point, pressure, wind speed and direction, snow and rain, and cyclical hour and month. The weights ship as JSON and run in this page.</p>
+        <h3>What it does not do</h3>
+        <p class="muted small">It forecasts one city from 2010-2014 data. It is not a pollution model of any other city, it does not attribute sources, and it says nothing about indoor air. A forecast of the daily mean is not a street-level reading.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <p>AirGrid, built for UrbanForge. Data: UCI Beijing PM2.5, CC BY 4.0. Everything runs in the browser.</p>
+</footer>
+
+<script type="module" src="./app.js"></script>
+</body>
+</html>
