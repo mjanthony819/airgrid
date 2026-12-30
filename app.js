@@ -187,17 +187,23 @@ function renderEvaluation() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, hgt);
   const bins = 40, lo = -150, hi = 150;
+  // Errors outside the axis are counted, not silently dropped: the note under
+  // the chart has to say how many points it is not drawing, or the picture
+  // claims a tail it never shows.
   const hist = (preds, actual) => {
     const arr = new Array(bins).fill(0);
+    let outside = 0;
     for (let i = 0; i < actual.length; i++) {
       const e = preds[i] - actual[i];
       const b = Math.floor(((e - lo) / (hi - lo)) * bins);
       if (b >= 0 && b < bins) arr[b]++;
+      else outside++;
     }
-    return arr;
+    return { bins: arr, outside };
   };
-  const hm = hist(daily.ridge, daily.actual);
+  const hr = hist(daily.ridge, daily.actual);
   const hp = hist(daily.persistence, daily.actual);
+  const hm = hr.bins;
   const peak = Math.max(...hm, ...hp);
   const pad = { l: 8, r: 8, t: 10, b: 22 };
   const bw = (w - pad.l - pad.r) / bins;
@@ -215,7 +221,9 @@ function renderEvaluation() {
   ctx.fillText('error -150', pad.l, hgt - 6);
   ctx.fillText('0', w / 2 - 3, hgt - 6);
   ctx.fillText('+150 ug/m3', w - 70, hgt - 6);
-  $('hist-note').textContent = 'Green: ridge regression. Blue: yesterday\u2019s mean. One origin per day, 282 days of 2014, so no two bars share a 24-hour outcome.';
+  const omitted = (n) => (n === 0 ? '' : ` ${n} day${n === 1 ? '' : 's'} fall outside the \u00b1150 axis (ridge ${hr.outside}, yesterday\u2019s mean ${hp.outside}) and ${n === 1 ? 'is' : 'are'} not drawn.`);
+  $('hist-note').textContent = 'Green: ridge regression. Blue: yesterday\u2019s mean. One origin per day, 282 days of 2014, so no two bars share a 24-hour outcome.'
+    + omitted(hr.outside + hp.outside);
 }
 
 async function main() {
