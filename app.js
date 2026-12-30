@@ -202,7 +202,8 @@ function renderEvaluation() {
     return { bins: arr, outside };
   };
   const hr = hist(daily.ridge, daily.actual);
-  const hp = hist(daily.persistence, daily.actual);
+  const hpb = hist(daily.persistence, daily.actual);
+  const hp = hpb.bins;
   const hm = hr.bins;
   const peak = Math.max(...hm, ...hp);
   const pad = { l: 8, r: 8, t: 10, b: 22 };
@@ -221,9 +222,9 @@ function renderEvaluation() {
   ctx.fillText('error -150', pad.l, hgt - 6);
   ctx.fillText('0', w / 2 - 3, hgt - 6);
   ctx.fillText('+150 ug/m3', w - 70, hgt - 6);
-  const omitted = (n) => (n === 0 ? '' : ` ${n} day${n === 1 ? '' : 's'} fall outside the \u00b1150 axis (ridge ${hr.outside}, yesterday\u2019s mean ${hp.outside}) and ${n === 1 ? 'is' : 'are'} not drawn.`);
+  const omitted = (n) => (n === 0 ? '' : ` ${n} day${n === 1 ? '' : 's'} fall outside the \u00b1150 axis (ridge ${hr.outside}, yesterday\u2019s mean ${hpb.outside}) and ${n === 1 ? 'is' : 'are'} not drawn.`);
   $('hist-note').textContent = 'Green: ridge regression. Blue: yesterday\u2019s mean. One origin per day, 282 days of 2014, so no two bars share a 24-hour outcome.'
-    + omitted(hr.outside + hp.outside);
+    + omitted(hr.outside + hpb.outside);
 }
 
 async function main() {
